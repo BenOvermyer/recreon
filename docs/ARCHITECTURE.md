@@ -359,7 +359,8 @@ Command bases and fortresses are the only towable installations. They burn a
 flat 100 tons of trillum a year regardless of distance and cannot enter an
 occupied sector at all, which is why base pathing needs a sidestep that fleet
 pathing does not. Called from `main.update_turn` for the *incoming* empire,
-alongside `update_all_fleets`.
+alongside `update_all_fleets`. Sidesteps outside the playable galaxy are
+blocked before the lookahead, including row and column zero (#20).
 
 **Construction types:**
 - SRM field (2 years)
@@ -673,9 +674,16 @@ constants in the original, so scoped to the prologue here rather than added to
 `add_player_empire()` is the substantial one: it seats a latecomer on the first
 independent world above bio-tech with over 2000 people, gives them the highest
 technology level in the galaxy, and files a `NewPlEmp` headline with every
-empire that already knew the world. Two original bugs live here — #54 (a manual
-save destroys the autosave, because it uses the same file as scratch) and #55
-(the technology union is discarded on each new high-water mark).
+empire that already knew the world. It preserves the union of all active
+empires' technology (#55).
+
+Manual saves and autosaves use unique temporary files in the destination
+directory. Each write replaces its destination atomically. Loading a backup
+defaults the next manual save to the corresponding `.SAV` file (#54).
+
+When no empire is active, `next_empire` returns `None` after one rotation
+(#9). Once the last human is gone, the UI returns to the prologue without
+overwriting the last playable backup.
 
 Not ported: the title-screen effects, DOS shell, print map, mono/colour, and
 the ANACREON.CNF configuration file.
@@ -818,10 +826,9 @@ it calls, in what order, and how often.
 Persona is threaded through as an `NPECharacterRecord` and consulted at each
 branch; `imperial_expansion` mutates it, so temperament drifts over a game.
 
-Three original defects are reproduced here and filed: #33 (`AttackSeverity`
-indexes `MPower` past its end on ground losses), #34 (`DefendEmpire` will not
-reinforce a world that has no ships), #35 (`ExplorationAndProbing` hangs for an
-empire with no regions).
+`exploration_and_probing` skips empires that have no regions (#35), leaving
+the probes and random generator untouched. `DefendEmpire` still refuses
+reinforcements to worlds without ships (#34).
 
 ### npe/pirate.py, kingdom.py, guardian.py, berserker.py
 The four personas, from NPE01-NPE04.PAS. Each exposes
@@ -832,8 +839,8 @@ on `WaitForTrnMSN`, intercepts a convoy where it is *going* rather than where it
 is, strips it and runs. Blocks that pay get more attractive, blocks that do not
 get less: the `HuntingGround` grid is the only memory a pirate keeps between
 years, and both updates wrap (#37). Separately raids rich, poorly defended
-worlds and strips them via `plunder_world`. Never repairs a stranded fleet --
-`NoFuel` means the fleet is destroyed.
+worlds and strips them via `plunder_world`. A pirate scuttles a fleet that
+runs out of fuel or tries to return home after losing its last world (#38).
 
 **`kingdom.py` (NPE02)** — the reference persona, and the only one that uses the
 whole stack. `implement_kingdom1_npe` is the clearest single statement of what

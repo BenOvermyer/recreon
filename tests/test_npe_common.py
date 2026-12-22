@@ -31,7 +31,7 @@ from recreon.types import (
     empty_quadrant,
     ship_array,
 )
-from recreon.utils.pascal import set_rand_seed
+from recreon.utils.pascal import rand_seed, set_rand_seed
 
 T = TechnologyTypes
 WT = WorldTypes
@@ -747,6 +747,18 @@ def test_a_world_conquered_but_lost_again_is_left_alone(game, rcap, persona):
 
 
 # --- ExplorationAndProbing ---------------------------------------------------
+
+
+def test_no_regions_leaves_probes_and_random_stream_untouched(game, persona, rcap):
+    emp = Empire.Empire1
+    empty = [empty_quadrant() for _ in rcap]
+    seed = rand_seed()
+
+    common.exploration_and_probing(game, emp, empty, persona)
+
+    assert rand_seed() == seed
+    probes = game.Universe.EmpireData[emp].Probe
+    assert all(p.Status == ProbeStatus.PReady for p in probes[1:])
 
 
 def test_probing_spends_every_probe(game, rcap, persona):

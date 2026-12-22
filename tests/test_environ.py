@@ -4,7 +4,7 @@ from conftest import blank_game
 
 from recreon.environ import DEFAULT_STARTING_YEAR, GameEnvironment
 from recreon.galaxy import MAX_SIZE_OF_GALAXY, NO_SRM_FIELD, Galaxy, XYCoord
-from recreon.main import update_turn
+from recreon.main import play, update_turn
 from recreon.primintr import (
     empire_active,
     empire_player,
@@ -146,6 +146,39 @@ def test_next_empire_skips_inactive_and_wraps():
 
     assert next_empire(game, Empire.Empire1) == Empire.Empire5
     assert next_empire(game, Empire.Empire5) == Empire.Empire1
+
+
+def test_next_empire_can_wrap_back_to_the_only_survivor():
+    game = blank_game(empires=1)
+    assert next_empire(game, Empire.Empire1) == Empire.Empire1
+
+
+def test_an_empty_galaxy_has_no_next_turn():
+    game = blank_game(empires=0)
+    game.Player = Empire.Empire8
+    assert next_empire(game, game.Player) is None
+    update_turn(game)
+    assert game.Year == DEFAULT_STARTING_YEAR
+
+
+def test_rotation_stops_if_the_last_empires_die_during_an_ai_turn(monkeypatch, tmp_path):
+    game = blank_game(empires=2)
+    game.SavDirect = str(tmp_path)
+    game.Universe.EmpireData[Empire.Empire2].IsAPlayer = False
+    moves = []
+
+    def eliminate_everyone(game, emp):
+        assert emp == Empire.Empire2
+        for empire in (Empire.Empire1, Empire.Empire2):
+            game.Universe.EmpireData[empire].InUse = False
+
+    monkeypatch.setattr("recreon.main.implement_npe", eliminate_everyone)
+    monkeypatch.setattr("recreon.main.move_player_starbases", lambda g, e: moves.append(e))
+    assert play(game) == []
+    assert moves == [Empire.Empire2]
+    assert game.ExitProgram
+    assert no_more_players(game)
+    assert not list(tmp_path.iterdir())
 
 
 def test_no_more_players_detects_a_finished_game():

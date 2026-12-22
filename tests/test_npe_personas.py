@@ -315,6 +315,62 @@ def test_a_pirate_world_too_poor_for_hulls_fields_nothing(game, cap):
     )
 
 
+@pytest.mark.parametrize(
+    "mission",
+    [MissionTypes.WaitForTrnMSN, MissionTypes.AttackTrnMSN, MissionTypes.AttackWrldMSN],
+)
+def test_a_raider_with_nowhere_to_return_is_scuttled(game, cap, mission):
+    from recreon.fleet import deploy_fleet
+    from recreon.primintr import set_npe_data_index
+
+    emp = Empire.Empire1
+    data = PirateDataRecord()
+    ships = ship_array()
+    ships[T.hkr] = 100
+    raider = deploy_fleet(game, emp, cap, ships, cargo_array(), CAP_XY)
+    set_npe_data_index(game, raider, 1)
+    entry = data.FleetData[1]
+    entry.Index = raider.Index
+    entry.Mission = mission
+    entry.TargetID = cap
+    if mission == MissionTypes.AttackTrnMSN:
+        convoy = ship_array()
+        convoy[T.trn] = 10
+        entry.TargetID = deploy_fleet(
+            game, Empire.Empire2, cap, convoy, cargo_array(), CAP_XY
+        )
+    set_status(game, cap, Empire.Empire2)
+
+    pirate.implement_pirate_npe(game, emp, data)
+
+    assert raider.Index not in game.GlobalSets.SetOfActiveFleets
+    assert raider.Index not in game.GlobalSets.SetOfFleetsOf[emp]
+    assert emp not in game.Galaxy.sector(CAP_XY).Flts
+    assert entry.Index == 0
+    assert get_status(game, cap) == Empire.Empire2
+
+
+def test_a_raider_returns_to_the_nearest_remaining_world(game, cap):
+    from recreon.fleet import deploy_fleet, get_fleet_destination
+
+    emp = Empire.Empire1
+    data = PirateDataRecord()
+    ships = ship_array()
+    ships[T.hkr] = 100
+    raider = deploy_fleet(game, emp, cap, ships, cargo_array(), CAP_XY)
+    entry = data.FleetData[1]
+    entry.Index = raider.Index
+    entry.Mission = MissionTypes.WaitForTrnMSN
+    set_status(game, cap, Empire.Empire2)
+    place_world(game, 2, XYCoord(2, 2), emp=emp)
+    place_world(game, 3, XYCoord(10, 12), emp=emp)
+
+    pirate._update_fleets(game, emp, data)
+
+    assert entry.Mission == MissionTypes.ReturnMSN
+    assert get_fleet_destination(game, raider) == XYCoord(10, 12)
+
+
 def test_a_raider_will_not_take_on_a_heavy_escort(game, cap):
     """FindTarget wants transports present, escorts no larger than its own, and
     heavy escorts no more than half its hunter-killers."""

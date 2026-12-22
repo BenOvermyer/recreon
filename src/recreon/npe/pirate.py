@@ -67,7 +67,7 @@ from ..types import (
 from ..utils.int_utils import greater_int, lesser_int, rnd, rnd_var
 from ..utils.pascal import pascal_round
 from .core import next_fleet_data_slot, plunder_world, set_empire_defenses
-from .types import MissionTypes, PirateDataRecord
+from .types import FleetDataRecord, MissionTypes, PirateDataRecord
 
 if TYPE_CHECKING:
     from ..environ import GameEnvironment
@@ -134,17 +134,27 @@ def _find_target(game: GameEnvironment, emp: Empire, flt_id: IDNumber) -> IDNumb
     return empty_quadrant()
 
 
-def _find_nearest_base(game: GameEnvironment, emp: Empire, xy: XYCoord) -> XYCoord:
-    """Where the nearest pirate world is, for a raider heading home.
+def _return_to_base(
+    game: GameEnvironment, emp: Empire, entry: FleetDataRecord
+) -> bool:
+    """Send a surviving raider home. A stranded raider is scuttled (#38)."""
+    if entry.Index not in game.GlobalSets.SetOfActiveFleets:
+        return False
 
-    ORIGINAL BUG, preserved -- see issue #38. `GetNearestWorlds` returns a nil
-    list when the empire holds no worlds, and the original dereferences it
-    without checking. A pirate that has lost its last world crashes here rather
-    than losing gracefully. The port raises `IndexError` at the same point;
-    there is no defined behaviour to fall back to.
-    """
-    near = get_nearest_worlds(game, xy, 1, game.GlobalSets.SetOfPlanetsOf[emp])
-    return get_coord(game, near[0])
+    flt_id = IDNumber(ObjectTypes.Flt, entry.Index)
+    near = get_nearest_worlds(
+        game, get_coord(game, flt_id), 1, game.GlobalSets.SetOfPlanetsOf[emp]
+    )
+    if not near:
+        # Match the pirate's NoFuel policy. There is no rescue mission.
+        destroy_fleet(game, flt_id)
+        entry.Index = 0
+        return False
+
+    entry.Mission = MissionTypes.ReturnMSN
+    entry.Waiting = 0
+    set_fleet_destination(game, flt_id, get_coord(game, near[0]))
+    return True
 
 
 def _get_patrol_destination(
@@ -215,10 +225,7 @@ def _update_fleets(
             if target_id.ObjTyp == ObjectTypes.Void:
                 if entry.Waiting == 0:
                     # Nothing here -- go home and mark the block down.
-                    set_fleet_destination(
-                        game, flt_id, _find_nearest_base(game, emp, flt_xy)
-                    )
-                    entry.Mission = MissionTypes.ReturnMSN
+                    _return_to_base(game, emp, entry)
                     data.HuntingGround[entry.BlockX][entry.BlockY] = _byte(
                         data.HuntingGround[entry.BlockX][entry.BlockY] - 5
                     )
@@ -246,11 +253,8 @@ def _update_fleets(
             ):
                 # Turn for home *before* fighting, so the survivors leave with
                 # the prize whatever the battle costs.
-                entry.Mission = MissionTypes.ReturnMSN
-                entry.Waiting = 0
-                set_fleet_destination(
-                    game, flt_id, _find_nearest_base(game, emp, flt_xy)
-                )
+                if not _return_to_base(game, emp, entry):
+                    continue
                 npe_attack(
                     game, flt_id, entry.TargetID, AttackIntentionTypes.CaptTrnAIT
                 )
@@ -274,10 +278,7 @@ def _update_fleets(
                 put_ships(game, flt_id, sh)
                 put_cargo(game, flt_id, cr)
             elif entry.Waiting == 0:
-                entry.Mission = MissionTypes.ReturnMSN
-                set_fleet_destination(
-                    game, flt_id, _find_nearest_base(game, emp, flt_xy)
-                )
+                _return_to_base(game, emp, entry)
             else:
                 entry.Waiting -= 1
 
@@ -299,9 +300,8 @@ def _update_fleets(
                     if result != AttackResultTypes.DefConqueredART:
                         abort_mission = True
 
-            entry.Mission = MissionTypes.ReturnMSN
-            entry.Waiting = 0
-            set_fleet_destination(game, flt_id, _find_nearest_base(game, emp, flt_xy))
+            if not _return_to_base(game, emp, entry):
+                continue
 
             if not abort_mission:
                 result, _ = npe_attack(

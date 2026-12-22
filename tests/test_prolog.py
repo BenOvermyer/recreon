@@ -1,11 +1,13 @@
 """The prologue's commands, ported from PROLOG.PAS."""
 
 
+from pathlib import Path
+
 import pytest
 from conftest import blank_game
 
 from recreon.environ import GameEnvironment
-from recreon.loadsave import backup_path, load_game, save_game
+from recreon.loadsave import SaveFileError, auto_backup, backup_path, load_game, save_game
 from recreon.main import new_game, update_turn
 from recreon.newgame import EmpireIdentity
 from recreon.news import NewsTypes
@@ -144,22 +146,48 @@ def test_saving_writes_through_a_temporary(game, state, tmp_path):
     assert reloaded.NoOfPlanets == game.NoOfPlanets
 
 
-def test_saving_by_hand_destroys_the_autosave(game, state, tmp_path):
-    """Original bug #54, reproduced.
-
-    `SaveTheGame`'s scratch file is `<name>.BAK` -- which is exactly the file
-    `AutoBackup` writes. So a manual save overwrites the backup and then
-    renames it away, leaving no backup at all.
-    """
-    game.CurrentGame = "ANACREON.SAV"
+def test_restoring_then_saving_preserves_the_autosave(game, state, tmp_path):
+    game.CurrentGame = "SLOT.SAV"
+    assert auto_backup(game) == []
     backup = backup_path(game)
-    save_game(game, backup)
-    assert backup.exists()
+    original = backup.read_bytes()
 
-    save_the_game(game, state, "ANACREON.SAV")
+    continue_old_game(game, state, backup)
+    assert game.CurrentGame == "SLOT.SAV"
+    update_turn(game)
+    target = save_the_game(game, state, game.CurrentGame)
 
-    assert (tmp_path / "ANACREON.SAV").exists()
-    assert not backup.exists()
+    assert target == tmp_path / "SLOT.SAV"
+    assert backup.read_bytes() == original
+    restored = GameEnvironment()
+    load_game(restored, target)
+    assert restored.Year == game.Year
+    load_game(restored, backup)
+    assert restored.Year == game.Year - 1
+
+
+def test_failed_replace_preserves_both_saves_and_prologue(
+    game, state, tmp_path, monkeypatch
+):
+    target = save_the_game(game, state, "SLOT.SAV")
+    assert auto_backup(game) == []
+    backup = backup_path(game)
+    before = {path: path.read_bytes() for path in (target, backup)}
+    update_turn(game)
+    state.game_modified = True
+
+    def fail_replace(source, destination):
+        assert source.parent == tmp_path
+        assert source not in before
+        raise OSError("cannot replace")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(SaveFileError, match="cannot replace"):
+        save_the_game(game, state, "SLOT.SAV")
+    assert auto_backup(game)
+    assert game.CurrentGame == "SLOT.SAV"
+    assert state.game_modified
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
 def test_saving_replaces_a_previous_save_of_the_same_name(game, state, tmp_path):
