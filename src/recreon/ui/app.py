@@ -16,7 +16,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Header, Static
 
 from ..environ import GameEnvironment
-from ..primintr import empire_name, get_object
+from ..primintr import empire_name, get_object, no_more_players
 from ..types import ObjectTypes
 from .map_view import MapView
 
@@ -463,17 +463,25 @@ class RecreonApp(App):
     def action_next_turn(self) -> None:
         from ..loadsave import auto_backup
         from ..main import update_turn
+        from ..prolog import do_not_save_game
+        from .prologue import Attention
 
         if not self.started:
             return
 
         update_turn(self.game)
+        if no_more_players(self.game):
+            # Leave the last playable autosave available for recovery.
+            do_not_save_game(self.prologue)
+            self.started = self.prologue.game_loaded = False
+            self.action_prologue()
+            self.push_screen(Attention("Game over. No players remain."))
+            return
+
         self.prologue.game_modified = True
 
         # ANACREON.PAS runs AutoBackup after every completed turn.
         for warning in auto_backup(self.game):
-            from .prologue import Attention
-
             self.push_screen(Attention(warning))
 
         self._refresh_all()

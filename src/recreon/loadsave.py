@@ -36,7 +36,9 @@ the two version warnings.
 from __future__ import annotations
 
 import json
+from contextlib import suppress
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .datastrc import (
     ConstrRecord,
@@ -343,9 +345,9 @@ def save_game(game: GameEnvironment, filename: str | Path) -> None:
     persona payload is decided by ``InUse``/``IsAPlayer`` from empire data, and
     the loader walks the same test to know how many payloads to expect.
 
-    A failed write deletes the partial file, as the original's ``FileError``
-    label does ``Close`` then ``Erase`` -- half a save file is worse than
-    none, since the name is usually the one autosave keeps overwriting.
+    Write beside the destination and replace it only after closing the file.
+    Both manual saves and autosaves keep their previous contents on failure.
+    The original used the autosave itself as scratch space (#54).
     """
     path = Path(filename)
     document = {
@@ -364,11 +366,22 @@ def save_game(game: GameEnvironment, filename: str | Path) -> None:
         "npe": save_npe_data(game),
     }
 
+    temporary = None
     try:
-        path.write_text(json.dumps(document, indent=1), encoding="utf-8")
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(document, indent=1))
+        temporary.replace(path)
+        temporary = None
     except OSError as exc:
-        path.unlink(missing_ok=True)
         raise SaveFileError(f"cannot save to {path}: {exc}") from exc
+    finally:
+        if temporary is not None:
+            # A cleanup failure must not hide the error that prevented saving.
+            with suppress(OSError):
+                temporary.unlink()
 
 
 def load_game(game: GameEnvironment, filename: str | Path) -> list[str]:

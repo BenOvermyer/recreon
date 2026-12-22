@@ -704,16 +704,13 @@ def launch_probe(game: GameEnvironment, player: Empire, num: int, loc: XYCoord) 
     probe.Status = ProbeStatus.PInTrans
 
 
-def next_empire(game: GameEnvironment, player: Empire) -> Empire:
-    """The next active empire in turn order, wrapping Empire8 -> Empire1.
-
-    Loops forever if no empire is active, exactly as the original does; the
-    caller is expected to have at least one.
-    """
-    while True:
+def next_empire(game: GameEnvironment, player: Empire) -> Empire | None:
+    """Search one rotation, returning None if no empire is active (#9)."""
+    for _ in PLAYER_EMPIRES:
         player = Empire.Empire1 if player == Empire.Empire8 else Empire(int(player) + 1)
         if empire_active(game, player):
             return player
+    return None
 
 
 def no_more_players(game: GameEnvironment) -> bool:

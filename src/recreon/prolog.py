@@ -32,7 +32,7 @@ from pathlib import Path
 from .environ import DEFAULT_GAME_NAME, GameEnvironment
 from .galaxy import Location, limbo
 from .intrface import clear_known_set, destroy_empire, scout
-from .loadsave import SaveFileError, clean_up_universe, load_game, save_game
+from .loadsave import clean_up_universe, load_game, save_game
 from .newgame import EmpireIdentity
 from .news import NewsTypes, add_news
 from .primintr import (
@@ -131,34 +131,10 @@ def menu_labels(game: GameEnvironment) -> dict[str, str]:
 def save_the_game(
     game: GameEnvironment, state: PrologueState, filename: str | Path
 ) -> Path:
-    """Save under ``filename``, via a temporary. Port of ``SaveTheGame``.
-
-    The original writes to ``<name>.BAK``, erases ``<name>``, then renames --
-    so a failed write leaves the previous save intact. That much is worth
-    keeping and is kept.
-
-    **The temporary it picks is the autosave's own file** (#54). ``AutoBackup``
-    writes ``<CurrentGame without extension>.BAK``, which is exactly the name
-    this overwrites and then renames away, so saving by hand destroys the
-    backup and leaves a window in which neither file is complete. Reproduced,
-    because a player could have relied on either file being there; filed
-    rather than fixed.
-    """
+    """Update the prologue only after the save has been committed (#54)."""
     state.require_game()
-
     target = Path(game.SavDirect) / Path(filename).name
-    temporary = target.with_suffix(".BAK")
-
-    save_game(game, temporary)
-
-    # Erase-then-rename, as the original does. The erase is allowed to fail --
-    # `Null:=IOResult` discards its result -- because the first save of a game
-    # has nothing to erase.
-    target.unlink(missing_ok=True)
-    try:
-        temporary.rename(target)
-    except OSError as exc:
-        raise SaveFileError(f"cannot rename {temporary} to {target}: {exc}") from exc
+    save_game(game, target)
 
     game.CurrentGame = target.name
     state.game_modified = False
@@ -199,7 +175,11 @@ def continue_old_game(
 
     warnings = load_game(game, filename)
 
-    game.CurrentGame = Path(filename).name
+    # After restoring an autosave, offer its manual save slot at the prompt.
+    slot = Path(filename)
+    if slot.suffix.lower() == ".bak":
+        slot = slot.with_suffix(".SAV")
+    game.CurrentGame = slot.name
     state.game_loaded = True
     state.game_modified = False
     return warnings

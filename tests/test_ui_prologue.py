@@ -190,6 +190,51 @@ async def test_saving_from_the_menu_writes_a_file(tmp_path):
         assert not app.prologue.game_modified
 
 
+async def test_saving_after_loading_a_backup_defaults_to_a_separate_file(tmp_path):
+    backup = tmp_path / "MID.BAK"
+    save_game(new_game(), backup)
+    original = backup.read_bytes()
+    app = app_for(tmp_path)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.screen.run_command("load")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+
+        app.screen.run_command("save")
+        await pilot.pause()
+        assert app.screen.value == "MID.SAV"
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert (tmp_path / "MID.SAV").exists()
+        assert backup.read_bytes() == original
+
+
+async def test_game_over_returns_to_the_menu_without_overwriting_the_backup(tmp_path):
+    game = new_game()
+    backup = tmp_path / "ANACREON.BAK"
+    save_game(game, backup)
+    original = backup.read_bytes()
+    app = app_for(tmp_path, game)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        app.prologue.game_modified = True
+        for empire in game.Universe.EmpireData.values():
+            empire.InUse = False
+        app.action_next_turn()
+        await pilot.pause()
+
+        assert isinstance(app.screen, Attention)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.screen, PrologueScreen)
+        assert not app.prologue.game_modified
+        assert not app.prologue.game_loaded
+        assert backup.read_bytes() == original
+
+
 async def test_loading_repoints_every_widget(tmp_path):
     """Loading builds a fresh environment, so a widget still holding the old
     one would keep rendering the previous galaxy."""

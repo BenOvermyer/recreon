@@ -49,6 +49,14 @@ def set_up_turn(game: GameEnvironment, player: Empire) -> None:
     update_probes(game, player)
 
 
+def _move_between_turns(game: GameEnvironment) -> None:
+    """Move fleets and bases only if there is still an empire to hand off to."""
+    incoming = next_empire(game, game.Player)
+    if incoming is not None:
+        update_all_fleets(game, game.Player, incoming)
+        move_player_starbases(game, incoming)
+
+
 def update_turn(game: GameEnvironment) -> None:
     """End the active empire's turn and hand off to the next one.
 
@@ -69,8 +77,7 @@ def update_turn(game: GameEnvironment) -> None:
     if empire_active(game, game.Player):
         erase_news(game, game.Player)
         if not game.AsyncTurns:
-            update_all_fleets(game, game.Player, next_empire(game, game.Player))
-            move_player_starbases(game, next_empire(game, game.Player))
+            _move_between_turns(game)
 
     game.EmpiresToMove.discard(game.Player)
 
@@ -78,7 +85,8 @@ def update_turn(game: GameEnvironment) -> None:
         update_turn_async(game)
         return
 
-    while True:
+    # No human remains to take control, even if some AI empires survived.
+    while not no_more_players(game):
         if game.Player == Empire.Empire8:
             game.Player = Empire.Empire1
             game.reset_empires_to_move()
@@ -99,12 +107,7 @@ def update_turn(game: GameEnvironment) -> None:
             implement_npe(game, game.Player)
 
             erase_news(game, game.Player)
-            update_all_fleets(game, game.Player, next_empire(game, game.Player))
-            move_player_starbases(game, next_empire(game, game.Player))
-
-        if not any(empire_active(game, emp) for emp in PLAYER_EMPIRES):
-            # Nothing left to rotate to; bail rather than spin forever.
-            return
+            _move_between_turns(game)
 
 
 def update_turn_async(game: GameEnvironment) -> None:
@@ -171,8 +174,7 @@ def play(game: GameEnvironment) -> list[str]:
     That branch also calls ``DoNotSaveGame`` (PROLOG.PAS:392), whose whole
     body is ``GameModified := False``. It suppresses the prologue's
     save-before-you-quit prompt, not the backup; the two are independent, and
-    the backup is skipped here purely by where it sits in the ``IF``. There is
-    nothing to port until the prologue exists (§8.5).
+    the backup is skipped here when there is no next player.
     """
     warnings: list[str] = []
 
@@ -183,7 +185,8 @@ def play(game: GameEnvironment) -> list[str]:
 
         # PlayerTakesTurn(Player) goes here -- Phase 4 onward.
         update_turn(game)
-        warnings.extend(auto_backup(game))
+        if not no_more_players(game):
+            warnings.extend(auto_backup(game))
 
     return warnings
 

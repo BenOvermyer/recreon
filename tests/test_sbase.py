@@ -185,27 +185,29 @@ def test_a_sidestep_needs_a_clear_square_beyond_it(game):
 # --- Sidesteps at the galaxy edge (original bug) -----------------------------
 
 
-def test_a_sidestep_can_push_a_base_out_of_the_playable_galaxy(game):
-    """ORIGINAL BUG, preserved. A direct step always moves toward an in-galaxy
-    destination and so stays inside it. A sidestep moves *across* the bearing
-    and is bounds-checked nowhere, so a base hugging column 1 heading north
-    with the direct step blocked lands in column 0 -- a sector that exists in
-    the grid but fails InGalaxy."""
-    pos = XYCoord(1, 10)
-    block(game, XYCoord(1, 9))
-    block(game, XYCoord(2, 9), index=8)
+@pytest.mark.parametrize(
+    "pos,dest,ahead,inside",
+    [
+        (XYCoord(1, 10), XYCoord(1, 1), XYCoord(1, 9), XYCoord(2, 9)),
+        (XYCoord(10, 1), XYCoord(20, 1), XYCoord(11, 1), XYCoord(11, 2)),
+        (XYCoord(20, 10), XYCoord(20, 1), XYCoord(20, 9), XYCoord(19, 9)),
+        (XYCoord(10, 20), XYCoord(20, 20), XYCoord(11, 20), XYCoord(11, 19)),
+    ],
+)
+def test_a_boxed_in_base_stays_on_the_map(game, pos, dest, ahead, inside):
+    base = make_base(game, xy=pos, dest=dest, trillum=BASE_FUEL_CONSUMPTION)
+    block(game, ahead)
+    block(game, inside, index=8)
 
-    new_pos = get_new_base_pos(game, pos, XYCoord(1, 1))
+    move_player_starbases(game, Empire.Empire1)
 
-    assert new_pos == XYCoord(0, 9)
-    assert not game.Galaxy.in_galaxy(new_pos.x, new_pos.y)
+    assert get_coord(game, base) == pos
+    assert get_object(game, pos) == base
+    assert get_trillum(game, base) == 0
+    assert get_news_list(game, Empire.Empire1)[-1].Headline == NewsTypes.BseBlocked
 
 
 def test_a_sidestep_past_the_far_edge_reads_as_blocked(game):
-    """The one deviation. A base in the last column heading north with the
-    direct step blocked sidesteps to column size+1, which the DOS build read
-    through an unallocated row pointer. Treated as blocked here, which is what
-    the garbage it read would almost certainly have produced anyway."""
     size = game.Galaxy.size
     pos = XYCoord(size, 10)
     block(game, XYCoord(size, 9))

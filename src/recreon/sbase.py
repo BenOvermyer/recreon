@@ -162,24 +162,8 @@ def _tentative_move(game: GameEnvironment, pos: XYCoord, dest: XYCoord) -> XYCoo
 
 
 def _sidestep_clear(game: GameEnvironment, pos: XYCoord) -> bool:
-    """Whether a base may sit on the sideways candidate ``pos``.
-
-    The original tests the dense nebula and then the sector's object, with no
-    bounds check of any kind. A sideways step can leave the playable galaxy in
-    a way a direct step never does -- the direct step always moves toward an
-    in-galaxy destination, the sidestep moves across it -- so a base hugging
-    an edge can be pushed into row or column 0, or one sector past the far
-    edge. Row/column 0 exists in the grid and is preserved here as the
-    original has it: the base really does slip out of the playable area.
-
-    One sector *past* the far edge does not exist in the grid at all. The DOS
-    build read it through an unallocated row pointer and would have seen
-    garbage, which for a one-byte object type almost certainly failed the
-    ``<> Void`` test and read as blocked. Blocked is what this returns, which
-    matches the practical outcome without the wild read. See issue #20.
-    """
-    size = game.Galaxy.size
-    if not (0 <= pos.x <= size and 0 <= pos.y <= size):
+    """A sidestep can cross a galaxy edge, including into row or column 0 (#20)."""
+    if not game.Galaxy.in_galaxy(pos.x, pos.y):
         return False
     if get_nebula(game, pos) == NebulaTypes.DenseNebula:
         return False
@@ -219,8 +203,9 @@ def get_new_base_pos(game: GameEnvironment, pos: XYCoord, dest: XYCoord) -> XYCo
 
     for dir_test in _sidestep_directions(direction):
         pos_test = XYCoord(pos.x + DirX[dir_test], pos.y + DirY[dir_test])
-        beyond = _tentative_move(game, pos_test, dest)
-        if _sidestep_clear(game, pos_test) and not same_xy(beyond, limbo()):
+        if not _sidestep_clear(game, pos_test):
+            continue
+        if not same_xy(_tentative_move(game, pos_test, dest), limbo()):
             return pos_test
 
     return limbo()

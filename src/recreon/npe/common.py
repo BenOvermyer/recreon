@@ -849,20 +849,20 @@ def exploration_and_probing(
     from its capital looks close to home. Because this drains the pool, it has
     to run after any other probing the turn wants to do.
 
-    ORIGINAL BUG, preserved -- see issue #35. The REPEAT loop only ends when a
-    ``GetProbe`` returns 0, and that call sits inside a test for a live region.
-    An empire with no regional capitals at all -- every ``RCap`` slot empty --
-    never reaches it and spins forever. Reproduced faithfully, on the same
-    grounds as the ``NextEmpire`` hang in issue #9.
+    Without a regional capital there is nowhere to probe and the original
+    loop never reaches its exit test (#35).
     """
+    bases = [
+        get_coord(game, cap) for cap in rcap[1:] if not same_id(cap, empty_quadrant())
+    ]
+    if not bases:
+        return
+
     max_probe_dist = 24 - (2 * isqrt(persona.SphereX))
 
     no_more_probes = False
     while not no_more_probes:
-        for i in range(1, MAX_NO_OF_REGIONS + 1):
-            if same_id(rcap[i], empty_quadrant()):
-                continue
-            base_xy = get_coord(game, rcap[i])
+        for base_xy in bases:
             x = rnd(base_xy.x - max_probe_dist, base_xy.x + max_probe_dist)
             y = rnd(base_xy.y - max_probe_dist, base_xy.y + max_probe_dist)
             if game.Galaxy.in_galaxy(x, y):
